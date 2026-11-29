@@ -599,6 +599,12 @@
           </div>
         </div>
         <div class="set-group">
+          <h2 class="set-h">雨雲レーダー</h2>
+          <label class="set-row"><span>雨雲レーダーを表示<span class="sub">天気Modのローカルapi(8768)から30秒に1回取得します。表示範囲が広すぎる場合は取得しません</span></span><input type="checkbox" id="showRadar"></label>
+          <label class="set-row"><span>雲量も薄く表示<span class="sub">雨・雪が降っていない場所の雲を灰色で重ねます</span></span><input type="checkbox" id="radarCloud"></label>
+          <div class="set-sub" id="radarStatus">オフ</div>
+        </div>
+        <div class="set-group">
           <h2 class="set-h">列車</h2>
           <label class="set-row"><span>列車の位置を表示<span class="sub">ローカルAPIを起動している時だけ使えます</span></span><input type="checkbox" id="showTrains"></label>
           <label class="set-row"><span>時刻表で乗換時刻を出す<span class="sub">時刻表API(2時間先まで)から、乗換案内に今からの発車・到着時刻を出します</span></span><input type="checkbox" id="useTimetable" checked></label>
@@ -2300,6 +2306,171 @@
     ctx.restore();
   }
 
+  // ---- 雨雲レーダー(天気ModのローカルAPI。チャンク座標で範囲指定、1回625×625マスまで) ----
+  const RADAR_URL = 'http://localhost:8768/api/radar';
+  const RADAR_CELLS = 625;          // 1回の取得の上限(マス)
+  const RADAR_POLL_MS = 30000;
+  const RADAR_MAX_TILES = 4;        // 一度に必要な取得数がこれを超えたら取得しない
+  const RADAR_MAX_STEP = 4;         // これより粗い間引きが要る縮尺では取得しない
+  const radarTiles = new Map();     // key -> { canvas, minX, minZ, step, w, h, at, busy }
+  let radarTimer = null, radarDebounce = 0, radarPlanKey = '', radarMsg = '', radarAt = 0;
+  const radarOn = () => $('showRadar').checked;
+  function radarLut(stops) {
+    const lut = new Array(101);
+    for (let v = 0; v <= 100; v++) {
+      if (v < stops[0][0]) { lut[v] = null; continue; }
+      let i = 0;
+      while (i < stops.length - 2 && v > stops[i + 1][0]) i++;
+      const [v0, c0] = stops[i], [v1, c1] = stops[Math.min(i + 1, stops.length - 1)];
+      const t = v1 === v0 ? 1 : clamp((v - v0) / (v1 - v0), 0, 1);
+      lut[v] = c0.map((x, k) => x + (c1[k] - x) * t);
+    }
+    return lut;
+  }
+  const RADAR_RAIN = radarLut([[1, [160, 210, 255, 90]], [15, [70, 150, 255, 150]], [35, [40, 190, 90, 180]], [60, [250, 220, 40, 205]], [80, [255, 120, 30, 220]], [100, [220, 30, 60, 235]]]);
+  const RADAR_SNOW = radarLut([[1, [235, 245, 255, 100]], [20, [190, 215, 255, 150]], [50, [150, 150, 255, 190]], [100, [190, 90, 230, 230]]]);
+  function radarPaint(d, showCloud) {
+    const w = d.width, h = d.height;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d');
+    const img = c.createImageData(w, h);
+    const px = img.data;
+    for (let y = 0; y < h; y++) {
+      const rr = d.rain[y], sr = d.snow[y], tr = d.thunder[y], cr = d.cloud[y];
+      for (let x = 0; x < w; x++) {
+        const r = rr[x] | 0, sn = sr[x] | 0, th = tr[x] | 0;
+        let col = null;
+        if (th >= 20) col = [200, 60, 230, 235];
+        else if (r || sn) col = r >= sn ? RADAR_RAIN[clamp(r, 0, 100)] : RADAR_SNOW[clamp(sn, 0, 100)];
+        else if (showCloud) { const cl = cr[x] | 0; if (cl > 5) col = [125, 135, 150, cl * 0.7]; }
+        if (!col) continue;
+        const o = (y * w + x) * 4;
+        px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = col[3];
+      }
+    }
+    c.putImageData(img, 0, 0);
+    return cv;
+  }
+  // 表示範囲から、必要な縮尺(間引き)と取得タイルを決める。広すぎれば null
+  function radarPlan() {
+    let step = 1;
+    while (step * 16 * view.scale < 2) step *= 2;
+    if (step > RADAR_MAX_STEP) return null;
+    const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(innerWidth, innerHeight);
+    const span = RADAR_CELLS * step;
+    const tx0 = Math.floor(Math.floor(wx0 / 16) / span), tx1 = Math.floor(Math.floor(wx1 / 16) / span);
+    const tz0 = Math.floor(Math.floor(wz0 / 16) / span), tz1 = Math.floor(Math.floor(wz1 / 16) / span);
+    if ((tx1 - tx0 + 1) * (tz1 - tz0 + 1) > RADAR_MAX_TILES) return null;
+    const tiles = [];
+    for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) tiles.push({ key: `${step}|${tx}|${tz}`, step, minX: tx * span, minZ: tz * span, span });
+    return { step, tiles };
+  }
+  function setRadarStatus(t) {
+    radarMsg = t;
+    const e = $('radarStatus');
+    if (e) e.textContent = t;
+  }
+  async function radarFetch(t) {
+    const old = radarTiles.get(t.key);
+    if (old && old.busy) return;
+    const rec = old || { canvas: null, minX: t.minX, minZ: t.minZ, step: t.step, w: 0, h: 0, at: 0, busy: false, ok: false };
+    rec.busy = true;
+    radarTiles.set(t.key, rec);
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const u = `${RADAR_URL}?minX=${t.minX}&minZ=${t.minZ}&maxX=${t.minX + t.span - 1}&maxZ=${t.minZ + t.span - 1}&step=${t.step}`;
+      const res = await fetch(u, { signal: ctl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+      if (!d || !d.rain || !d.width) throw new Error('形式が違います');
+      rec.canvas = radarPaint(d, $('radarCloud').checked);
+      rec.raw = null;
+      rec.minX = d.minX; rec.minZ = d.minZ; rec.step = d.step || t.step; rec.w = d.width; rec.h = d.height;
+      rec.cloud = $('radarCloud').checked;
+      rec.ok = true;
+      rec.season = d.season; rec.tod = d.timeOfDay;
+      radarAt = Date.now();
+      const tm = new Date(radarAt).toLocaleTimeString('ja-JP');
+      const seasons = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+      setRadarStatus(`最終更新 ${tm}(${seasons[d.season] || d.season || ''}・ゲーム内 ${String(Math.floor((d.timeOfDay + 6000) % 24000 / 1000)).padStart(2, '0')}時ごろ)`);
+    } catch (e) {
+      if (!rec.ok) radarTiles.delete(t.key);
+      setRadarStatus('取得できません(天気Modのapiが起動していないか、範囲が大きすぎます)');
+    } finally {
+      clearTimeout(to);
+      rec.busy = false;
+      rec.at = Date.now();
+      radarPrune();
+      needsDraw = true;
+    }
+  }
+  // 古い縮尺のタイルは、今の縮尺の分が揃ったら捨てる。保持数は最大12
+  function radarPrune() {
+    const plan = radarPlan();
+    if (!plan) return;
+    const need = new Set(plan.tiles.map((t) => t.key));
+    const ready = plan.tiles.every((t) => { const r = radarTiles.get(t.key); return r && r.ok; });
+    for (const [k, r] of radarTiles) if (r.step !== plan.step && ready && !r.busy) radarTiles.delete(k);
+    if (radarTiles.size > 12) {
+      const olds = [...radarTiles].filter(([k, r]) => !need.has(k) && !r.busy).sort((a, b) => a[1].at - b[1].at);
+      for (const [k] of olds.slice(0, radarTiles.size - 12)) radarTiles.delete(k);
+    }
+  }
+  function radarSync() {
+    if (!radarOn() || document.hidden) return;
+    const plan = radarPlan();
+    if (!plan) { setRadarStatus('表示範囲が広すぎるため取得していません。拡大してください'); return; }
+    const now = Date.now();
+    for (const t of plan.tiles) {
+      const r = radarTiles.get(t.key);
+      if (r && (r.busy || now - r.at < RADAR_POLL_MS - 2000)) continue;
+      radarFetch(t);
+    }
+    if (radarAt && radarMsg.startsWith('表示範囲')) setRadarStatus('最終更新 ' + new Date(radarAt).toLocaleTimeString('ja-JP'));
+  }
+  function updateRadarPolling() {
+    clearInterval(radarTimer); radarTimer = null;
+    if (radarOn()) {
+      setRadarStatus('取得中…');
+      radarSync();
+      radarTimer = setInterval(radarSync, RADAR_POLL_MS);
+    } else {
+      radarTiles.clear(); radarPlanKey = '';
+      setRadarStatus('オフ');
+    }
+    needsDraw = true;
+  }
+  // 表示範囲・縮尺が変わったら、操作が止まってから不足分だけ取得する
+  function radarWatch() {
+    const plan = radarPlan();
+    const key = plan ? plan.tiles.map((t) => t.key).join(',') : 'none';
+    if (key === radarPlanKey) return;
+    radarPlanKey = key;
+    clearTimeout(radarDebounce);
+    radarDebounce = setTimeout(radarSync, 400);
+  }
+  function drawRadar() {
+    if (!radarOn()) return;
+    radarWatch();
+    if (!radarTiles.size) return;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 0.85;
+    const list = [...radarTiles.values()].filter((r) => r.canvas).sort((a, b) => b.step - a.step);
+    for (const r of list) {
+      const size = r.w * r.step * 16 * view.scale, sizeZ = r.h * r.step * 16 * view.scale;
+      const [sx, sy] = toScreen(r.minX * 16, r.minZ * 16);
+      if (sx > innerWidth || sy > innerHeight || sx + size < 0 || sy + sizeZ < 0) continue;
+      ctx.drawImage(r.canvas, sx, sy, size, sizeZ);
+    }
+    ctx.restore();
+  }
+  $('showRadar').addEventListener('change', updateRadarPolling);
+  $('radarCloud').addEventListener('change', () => { for (const r of radarTiles.values()) r.at = 0; radarSync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) radarSync(); });
+
   function draw() {
     ctx.fillStyle = T.mapBg;
     ctx.fillRect(0, 0, innerWidth, innerHeight);
@@ -2310,6 +2481,7 @@
       ctx.fillStyle = T.veil;
       ctx.fillRect(0, 0, innerWidth, innerHeight);
     }
+    drawRadar();
     drawGrid();
     drawOrigin();
     if (roads.length) drawRoads();
