@@ -2310,8 +2310,13 @@
   const RADAR_URL = 'http://localhost:8768/api/radar';
   const RADAR_CELLS = 625;          // 1回の取得の上限(マス)
   const RADAR_POLL_MS = 30000;
-  const RADAR_MAX_TILES = 4;        // 一度に必要な取得数がこれを超えたら取得しない
-  const RADAR_MAX_STEP = 4;         // これより粗い間引きが要る縮尺では取得しない
+  const RADAR_MAX_TILES = 6;        // 一度に必要な取得数がこれを超えたら取得しない
+  const RADAR_MAX_STEP = 8;         // これより粗い間引きが要る縮尺では取得しない
+  // ワールドの開発範囲(ブロック)。原点が中心。範囲外は取得しない
+  const RADAR_WORLD_W = 98304, RADAR_WORLD_H = 67584;
+  const RADAR_CX0 = -RADAR_WORLD_W / 2 / 16, RADAR_CX1 = RADAR_WORLD_W / 2 / 16 - 1;   // チャンク -3072～3071
+  const RADAR_CZ0 = -RADAR_WORLD_H / 2 / 16, RADAR_CZ1 = RADAR_WORLD_H / 2 / 16 - 1;   // チャンク -2112～2111
+  const RADAR_STALE_MS = 60000;     // 縮尺・表示範囲の変更時、これより古いタイルだけ取り直す
   const radarTiles = new Map();     // key -> { canvas, minX, minZ, step, w, h, at, busy }
   let radarTimer = null, radarDebounce = 0, radarPlanKey = '', radarMsg = '', radarAt = 0;
   const radarOn = () => $('showRadar').checked;
@@ -2355,15 +2360,23 @@
   // 表示範囲から、必要な縮尺(間引き)と取得タイルを決める。広すぎれば null
   function radarPlan() {
     let step = 1;
-    while (step * 16 * view.scale < 2) step *= 2;
+    while (step * 16 * view.scale < 1.5) step *= 2;
     if (step > RADAR_MAX_STEP) return null;
     const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(innerWidth, innerHeight);
+    // 表示範囲をワールド範囲に切り詰める。ワールドの外しか映っていなければ取得するものがない
+    const cx0 = Math.max(Math.floor(wx0 / 16), RADAR_CX0), cx1 = Math.min(Math.floor(wx1 / 16), RADAR_CX1);
+    const cz0 = Math.max(Math.floor(wz0 / 16), RADAR_CZ0), cz1 = Math.min(Math.floor(wz1 / 16), RADAR_CZ1);
+    if (cx0 > cx1 || cz0 > cz1) return { step, tiles: [], outside: true };
+    // タイルはワールドの西北端を起点に区切る(縮尺ごとに span が変わる)
     const span = RADAR_CELLS * step;
-    const tx0 = Math.floor(Math.floor(wx0 / 16) / span), tx1 = Math.floor(Math.floor(wx1 / 16) / span);
-    const tz0 = Math.floor(Math.floor(wz0 / 16) / span), tz1 = Math.floor(Math.floor(wz1 / 16) / span);
+    const tx0 = Math.floor((cx0 - RADAR_CX0) / span), tx1 = Math.floor((cx1 - RADAR_CX0) / span);
+    const tz0 = Math.floor((cz0 - RADAR_CZ0) / span), tz1 = Math.floor((cz1 - RADAR_CZ0) / span);
     if ((tx1 - tx0 + 1) * (tz1 - tz0 + 1) > RADAR_MAX_TILES) return null;
     const tiles = [];
-    for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) tiles.push({ key: `${step}|${tx}|${tz}`, step, minX: tx * span, minZ: tz * span, span });
+    for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) {
+      const minX = RADAR_CX0 + tx * span, minZ = RADAR_CZ0 + tz * span;
+      tiles.push({ key: `${step}|${tx}|${tz}`, step, minX, minZ, maxX: Math.min(minX + span - 1, RADAR_CX1), maxZ: Math.min(minZ + span - 1, RADAR_CZ1) });
+    }
     return { step, tiles };
   }
   function setRadarStatus(t) {
@@ -2380,7 +2393,7 @@
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 20000);
     try {
-      const u = `${RADAR_URL}?minX=${t.minX}&minZ=${t.minZ}&maxX=${t.minX + t.span - 1}&maxZ=${t.minZ + t.span - 1}&step=${t.step}`;
+      const u = `${RADAR_URL}?minX=${t.minX}&minZ=${t.minZ}&maxX=${t.maxX}&maxZ=${t.maxZ}&step=${t.step}`;
       const res = await fetch(u, { signal: ctl.signal, cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const d = await res.json();
@@ -2406,36 +2419,38 @@
       needsDraw = true;
     }
   }
-  // 古い縮尺のタイルは、今の縮尺の分が揃ったら捨てる。保持数は最大12
+  // タイルは縮尺が変わっても残す(戻したときに取り直さない)。保持数は最大16で、古いものから捨てる
   function radarPrune() {
     const plan = radarPlan();
-    if (!plan) return;
-    const need = new Set(plan.tiles.map((t) => t.key));
-    const ready = plan.tiles.every((t) => { const r = radarTiles.get(t.key); return r && r.ok; });
-    for (const [k, r] of radarTiles) if (r.step !== plan.step && ready && !r.busy) radarTiles.delete(k);
-    if (radarTiles.size > 12) {
+    const need = new Set(plan ? plan.tiles.map((t) => t.key) : []);
+    if (radarTiles.size > 16) {
       const olds = [...radarTiles].filter(([k, r]) => !need.has(k) && !r.busy).sort((a, b) => a[1].at - b[1].at);
-      for (const [k] of olds.slice(0, radarTiles.size - 12)) radarTiles.delete(k);
+      for (const [k] of olds.slice(0, radarTiles.size - 16)) radarTiles.delete(k);
     }
   }
-  function radarSync() {
+  // 30秒ごとのタイマーでは表示中のタイルを全て更新する。縮尺・表示範囲の変更では、データの無い(または1分以上古い)タイルだけ取得し、
+  // 更新の間隔は縮尺に関わらず30秒のまま保つ
+  function radarSync(onView) {
     if (!radarOn() || document.hidden) return;
     const plan = radarPlan();
     if (!plan) { setRadarStatus('表示範囲が広すぎるため取得していません。拡大してください'); return; }
+    if (plan.outside) { setRadarStatus('ワールドの範囲外です'); return; }
     const now = Date.now();
     for (const t of plan.tiles) {
       const r = radarTiles.get(t.key);
-      if (r && (r.busy || now - r.at < RADAR_POLL_MS - 2000)) continue;
+      if (r && r.busy) continue;
+      if (onView === true && r && r.ok && now - r.at < RADAR_STALE_MS) continue;
+      if (onView !== true && r && now - r.at < RADAR_POLL_MS - 2000) continue;
       radarFetch(t);
     }
-    if (radarAt && radarMsg.startsWith('表示範囲')) setRadarStatus('最終更新 ' + new Date(radarAt).toLocaleTimeString('ja-JP'));
+    if (radarAt && (radarMsg.startsWith('表示範囲') || radarMsg.startsWith('ワールド'))) setRadarStatus('最終更新 ' + new Date(radarAt).toLocaleTimeString('ja-JP'));
   }
   function updateRadarPolling() {
     clearInterval(radarTimer); radarTimer = null;
     if (radarOn()) {
       setRadarStatus('取得中…');
-      radarSync();
-      radarTimer = setInterval(radarSync, RADAR_POLL_MS);
+      radarSync(false);
+      radarTimer = setInterval(() => radarSync(false), RADAR_POLL_MS);
     } else {
       radarTiles.clear(); radarPlanKey = '';
       setRadarStatus('オフ');
@@ -2449,7 +2464,7 @@
     if (key === radarPlanKey) return;
     radarPlanKey = key;
     clearTimeout(radarDebounce);
-    radarDebounce = setTimeout(radarSync, 400);
+    radarDebounce = setTimeout(() => radarSync(true), 400);
   }
   function drawRadar() {
     if (!radarOn()) return;
@@ -2458,7 +2473,10 @@
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.globalAlpha = 0.85;
-    const list = [...radarTiles.values()].filter((r) => r.canvas).sort((a, b) => b.step - a.step);
+    // 今の縮尺のタイルが揃っていればそれだけを描く。揃うまでは、残っている別の縮尺のタイルを下に敷く
+    const plan = radarPlan();
+    const ready = plan && plan.tiles.length && plan.tiles.every((t) => { const r = radarTiles.get(t.key); return r && r.ok; });
+    const list = [...radarTiles.values()].filter((r) => r.canvas && (!ready || r.step === plan.step)).sort((a, b) => b.step - a.step);
     for (const r of list) {
       const size = r.w * r.step * 16 * view.scale, sizeZ = r.h * r.step * 16 * view.scale;
       const [sx, sy] = toScreen(r.minX * 16, r.minZ * 16);
@@ -2468,8 +2486,8 @@
     ctx.restore();
   }
   $('showRadar').addEventListener('change', updateRadarPolling);
-  $('radarCloud').addEventListener('change', () => { for (const r of radarTiles.values()) r.at = 0; radarSync(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) radarSync(); });
+  $('radarCloud').addEventListener('change', () => { for (const r of radarTiles.values()) r.at = 0; radarSync(false); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) radarSync(true); });
 
   function draw() {
     ctx.fillStyle = T.mapBg;
