@@ -2333,6 +2333,8 @@
     return lut;
   }
   const RADAR_RAIN = radarLut([[1, [160, 210, 255, 90]], [15, [70, 150, 255, 150]], [35, [40, 190, 90, 180]], [60, [250, 220, 40, 205]], [80, [255, 120, 30, 220]], [100, [220, 30, 60, 235]]]);
+  // 雷: 外縁は雨と同じ水色→青→緑→黄→橙→赤の並びで、中心に向かって黒っぽい赤になる
+  const RADAR_THUNDER = radarLut([[1, [160, 210, 255, 90]], [10, [70, 150, 255, 150]], [20, [40, 190, 90, 180]], [30, [250, 220, 40, 205]], [40, [255, 120, 30, 220]], [50, [220, 30, 60, 235]], [75, [150, 15, 35, 240]], [100, [70, 5, 20, 250]]]);
   const RADAR_SNOW = radarLut([[1, [235, 245, 255, 100]], [20, [190, 215, 255, 150]], [50, [150, 150, 255, 190]], [100, [190, 90, 230, 230]]]);
   function radarPaint(d, showCloud) {
     const w = d.width, h = d.height;
@@ -2346,7 +2348,7 @@
       for (let x = 0; x < w; x++) {
         const r = rr[x] | 0, sn = sr[x] | 0, th = tr[x] | 0;
         let col = null;
-        if (th >= 20) col = [200, 60, 230, 235];
+        if (th >= 50 || (th > 0 && th > r && th > sn)) col = RADAR_THUNDER[clamp(th, 0, 100)];
         else if (r || sn) col = r >= sn ? RADAR_RAIN[clamp(r, 0, 100)] : RADAR_SNOW[clamp(sn, 0, 100)];
         else if (showCloud) { const cl = cr[x] | 0; if (cl > 5) col = [125, 135, 150, cl * 0.7]; }
         if (!col) continue;
