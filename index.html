@@ -2333,9 +2333,16 @@
     return lut;
   }
   const RADAR_RAIN = radarLut([[1, [160, 210, 255, 90]], [15, [70, 150, 255, 150]], [35, [40, 190, 90, 180]], [60, [250, 220, 40, 205]], [80, [255, 120, 30, 220]], [100, [220, 30, 60, 235]]]);
-  // 雷: 外縁は雨と同じ水色→青→緑→黄→橙→赤の並びで、中心に向かって黒っぽい赤になる
-  const RADAR_THUNDER = radarLut([[1, [160, 210, 255, 90]], [10, [70, 150, 255, 150]], [20, [40, 190, 90, 180]], [30, [250, 220, 40, 205]], [40, [255, 120, 30, 220]], [50, [220, 30, 60, 235]], [75, [150, 15, 35, 240]], [100, [70, 5, 20, 250]]]);
   const RADAR_SNOW = radarLut([[1, [235, 245, 255, 100]], [20, [190, 215, 255, 150]], [50, [150, 150, 255, 190]], [100, [190, 90, 230, 230]]]);
+  // 雪・雨の値が入っていないマス(雷だけ)の周囲(半径3マス)で、雪が雨より多ければ雪とみなす
+  function radarSnowNear(snow, rain, x, y, w, h) {
+    let sn = 0, rn = 0;
+    for (let j = Math.max(0, y - 3); j <= Math.min(h - 1, y + 3); j++) {
+      const sr = snow[j], rr = rain[j];
+      for (let i = Math.max(0, x - 3); i <= Math.min(w - 1, x + 3); i++) { if (sr[i] > 0) sn++; if (rr[i] > 0) rn++; }
+    }
+    return sn > rn;
+  }
   function radarPaint(d, showCloud) {
     const w = d.width, h = d.height;
     const cv = document.createElement('canvas');
@@ -2348,9 +2355,15 @@
       for (let x = 0; x < w; x++) {
         const r = rr[x] | 0, sn = sr[x] | 0, th = tr[x] | 0;
         let col = null;
-        if (th >= 50 || (th > 0 && th > r && th > sn)) col = RADAR_THUNDER[clamp(th, 0, 100)];
-        else if (r || sn) col = r >= sn ? RADAR_RAIN[clamp(r, 0, 100)] : RADAR_SNOW[clamp(sn, 0, 100)];
-        else if (showCloud) { const cl = cr[x] | 0; if (cl > 5) col = [125, 135, 150, cl * 0.7]; }
+        if (r || sn || th) {
+          // 雷雨も雨・雪と同じ強さの色で描く(強さは3つの最大)。雪か雨かは雪の値で判別し、
+          // 雷しか入っていないマスは周囲の雪の値から推定する。判別できなければ雨とみなす
+          const v = clamp(Math.max(r, sn, th), 0, 100);
+          let snowy;
+          if (r || sn) snowy = sn > r;
+          else snowy = radarSnowNear(d.snow, d.rain, x, y, w, h);
+          col = snowy ? RADAR_SNOW[v] : RADAR_RAIN[v];
+        } else if (showCloud) { const cl = cr[x] | 0; if (cl > 5) col = [125, 135, 150, cl * 0.7]; }
         if (!col) continue;
         const o = (y * w + x) * 4;
         px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = col[3];
