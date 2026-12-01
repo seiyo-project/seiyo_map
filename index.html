@@ -2580,7 +2580,7 @@
   };
   // 駅番号・路線コードのバッジ(形と色は lines.csv の指定に従う)
   function codeBadge(code, large = false) {
-    const b = mk('span', 'code-badge' + (large ? ' lg' : ''), String(code).replace(/-$/, ''));
+    const b = mk('span', 'code-badge' + (large ? ' lg' : ''), lineBase(code).replace(/-$/, ''));
     applyCodeShape(b, code);
     return b;
   }
@@ -3670,7 +3670,7 @@
         ctx.fillStyle = T.selHalo; ctx.fill();
         continue;
       }
-      if (focusedLine && !(st.codes || []).some((c) => lineCodeOf(c) === focusedLine)) ctx.globalAlpha = 0.35;
+      if (focusedLine && !(st.codes || []).some((c) => lineKeysOfCode(c).includes(focusedLine))) ctx.globalAlpha = 0.35;
       ctx.beginPath();
       ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = T.halo;
@@ -3698,7 +3698,7 @@
         const row = stationRowOf(st);
         const grade = row ? row.grade : 5;
         // 強調している路線の駅は、縮尺に関わらず駅名を出す
-        const onFocus = focusedLine && (st.codes || []).some((c) => lineCodeOf(c) === focusedLine);
+        const onFocus = focusedLine && (st.codes || []).some((c) => lineKeysOfCode(c).includes(focusedLine));
         if (!labelOn(grade) && !onFocus) continue;
         ctx.globalAlpha = focusedLine && !onFocus ? 0.4 : 1;
         ctx.font = labelFontOf(grade);
@@ -3938,10 +3938,10 @@
   // ---- 駅の詳細: 駅名標(前の駅・次の駅つき)→ 路線ごとのカード → 基本情報 ----
   const uniqueLineCodes = (st) => {
     const out = [];
-    for (const c of st.codes || []) { const l = lineCodeOf(c); if (l && !out.includes(l)) out.push(l); }
+    for (const c of st.codes || []) for (const l of lineKeysOfCode(c)) if (l && !out.includes(l)) out.push(l);
     return out;
   };
-  const codeOnLine = (st, line) => (st.codes || []).find((c) => lineCodeOf(c) === line) || '';
+  const codeOnLine = (st, line) => (st.codes || []).find((c) => lineKeysOfCode(c).includes(line)) || '';
   const numOf = (code) => { const m = /(\d+)$/.exec(code || ''); return m ? Number(m[1]) : null; };
   const lineColorSafe = (line) => (pseudoLines.has(line) ? pseudoLines.get(line) : lineColorOn() ? lineColorOf(line) : RAIL_COLOR);
 
@@ -4160,8 +4160,10 @@
   function companyIdsOf(st) {
     const ids = [];
     for (const c of st.codes || []) {
-      const t = lineToCompany.get(lineCodeOf(c));
-      if (t && !ids.includes(t)) ids.push(t);
+      for (const k of lineKeysOfCode(c)) {
+        const t = lineToCompany.get(k);
+        if (t && !ids.includes(t)) ids.push(t);
+      }
     }
     // 駅番号が無い駅は、station.csv の「乗り入れ会社」から会社を求める
     if (!ids.length) {
@@ -4195,7 +4197,29 @@
   // 駅番号(HL01 など)から路線コード(HL)を取る
   // 路線コードの末尾の「-」は外して照合する(lines.csv の「M-」と、駅番号の「M15」を同じ路線として扱う)
   const normLine = (s) => String(s || '').trim().replace(/-$/, '');
-  let lineInfo = new Map();          // 路線コード -> { code, company, name, color, companyTxt }
+  // 同じナンバリングが lines.csv に複数行ある(起点・終点の駅番号で分けた)路線: コード -> [{ key, from, to }]
+  // 分けた路線のキーは「SS#0」「SS#1」…。表示するときは lineBase() で「SS」に戻す。1行だけの路線は今まで通りコードそのものがキー
+  let lineSegs = new Map();
+  const lineBase = (key) => String(key).replace(/#\d+$/, '');
+  // 分けた路線のコード(SS)だけで引いたときは、先頭の区間として扱う
+  class LineMap extends Map {
+    get(k) { const v = super.get(k); if (v !== undefined) return v; const g = lineSegs.get(k); return g ? super.get(g[0].key) : undefined; }
+    has(k) { return super.has(k) || lineSegs.has(k); }
+  }
+  let lineInfo = new LineMap();      // 路線キー -> { code, company, name, color, companyTxt, from, to }
+  // 駅番号の数字が範囲に入る区間のキー(境界の駅は両側の区間が該当する)。範囲に入らないときは、いちばん近い区間
+  function lineKeysOfNum(prefix, n) {
+    const g = lineSegs.get(prefix);
+    if (!g) return [prefix];
+    if (n == null) return [g[0].key];
+    const hit = g.filter((x) => n >= x.from && n <= x.to);
+    if (hit.length) return hit.map((x) => x.key);
+    let best = g[0], bd = Infinity;
+    for (const x of g) { const d = n < x.from ? x.from - n : n - x.to; if (d < bd) { bd = d; best = x; } }
+    return [best.key];
+  }
+  const codeParts = (code) => { const m = /^(.*?)(\d+)$/.exec(String(code || '').trim()); return m ? [normLine(m[1]), Number(m[2])] : [normLine(code), null]; };
+  const lineKeysOfCode = (code) => { if (/#\d+$/.test(code)) return [code]; const [p, n] = codeParts(code); return lineKeysOfNum(p, n); };
   let stationDataVersion = 0;
   let landPriceIndexKey = '';
   let landPriceBins = new Map();
@@ -4240,7 +4264,7 @@
   // 駅番号の形(lines.csv の「No形状」): 白丸=路線色の枠+白、黒丸=路線色で塗る、白四角=角丸の路線色の枠+白、黒四角=角丸の路線色で塗る
   // 円形は、駅番号が複数の文字でも収まるように両端を丸めた形(カプセル型)にする
   function applyCodeShape(el, code) {
-    const line = lineCodeOf(code);
+    const line = lineCodeOf(code);   // 駅番号の数字から区間を選ぶ(路線コードだけなら先頭の区間)
     const li = lineInfo.get(line);
     const shape = (li && li.shape) || '白丸';
     const col = lineColorOn() ? lineColorOf(line) : null;
@@ -4257,20 +4281,44 @@
     }
   }
   function applyLines(text) {
-    lineInfo = new Map();
+    lineSegs = new Map();
+    const rows = [];
     for (const r of tableOf(text)) {
       const code = normLine(r['ナンバリング']);
       if (!code || code.startsWith('#')) continue;
+      rows.push({ code, r });
+    }
+    // 同じナンバリングの行が複数あれば、起点・終点(駅番号の数字)で区間を分ける。空欄は端まで
+    const count = new Map();
+    for (const x of rows) count.set(x.code, (count.get(x.code) || 0) + 1);
+    const numOr = (t, d) => { const m = /(\d+)\s*$/.exec(String(t || '')); return m ? Number(m[1]) : d; };
+    const next = new Map();
+    const li = new LineMap();
+    for (const { code, r } of rows) {
       const hex = (r['16進数'] || '').replace('#', '');
-      lineInfo.set(code, {
+      const info = {
         code, company: r['会社'], name: r['路線名'],
         color: /^[0-9a-fA-F]{6}$/.test(hex) ? '#' + hex : null,
         companyTxt: r['会社txt'],
         shape: (r['No形状'] || '').trim(),   // 駅番号の形: 白丸・黒丸・白四角・黒四角
-      });
-      if (r['会社txt']) lineToCompany.set(code, r['会社txt']);
+        from: numOr(r['起点'], -Infinity), to: numOr(r['終点'], Infinity),
+      };
+      if (info.from > info.to) [info.from, info.to] = [info.to, info.from];
+      let key = code;
+      if (count.get(code) > 1) {
+        const i = next.get(code) || 0;
+        next.set(code, i + 1);
+        key = code + '#' + i;
+        if (!lineSegs.has(code)) lineSegs.set(code, []);
+        lineSegs.get(code).push({ key, from: info.from, to: info.to });
+      }
+      info.key = key;
+      li.set(key, info);
+      if (r['会社txt']) { lineToCompany.set(key, r['会社txt']); if (!lineToCompany.has(code) || key === code || key === code + '#0') lineToCompany.set(code, r['会社txt']); }
     }
+    lineInfo = li;
     passengerFlowDirty = true;
+    lineCache = null; searchIndex = null;
     updatePassengerStatus();
     needsDraw = true;   // 路線の色が変わるので、線路を描き直す(読み込みの順番に左右されないように)
     scheduleExplore();
@@ -4537,8 +4585,7 @@
       // 駅番号の路線がこの会社のものなら、CSVに行が無い駅(他社の駅への乗入れ先など)もこの会社の線路網に入れる
       nodes.forEach((st, i) => {
         for (const code of st.codes || []) {
-          const info = lineInfo.get(lineCodeOf(code));
-          if (info && passengerCompanyKey(info.company) === company) { set.add(i); break; }
+          if (lineKeysOfCode(code).some((k) => { const info = lineInfo.get(k); return info && passengerCompanyKey(info.company) === company; })) { set.add(i); break; }
         }
       });
       ownedBy.set(company, set);
@@ -4855,7 +4902,7 @@
     return lineInfo.has(code) ? lineColorOf(code) : null;
   };
 
-  const lineCodeOf = (code) => normLine(String(code || '').replace(/\d+$/, ''));
+  const lineCodeOf = (code) => lineKeysOfCode(code)[0];
   const companyOfStation = (st) => lineToCompany.get(lineCodeOf(st.codes[0])) || companyIdsOf(st)[0] || '';
 
   async function fetchText(url) {
@@ -4946,7 +4993,7 @@
       for (const line of lines) {
         const og = document.createElement('optgroup');
         const company = lineToCompany.get(line);
-        og.label = `${line} ${lineNameOf(line)}`;
+        og.label = `${lineBase(line)} ${lineNameOf(line)}`;
         const sts = groups.get(line).slice().sort((a, b) =>
           (a.codes[0] || '').localeCompare(b.codes[0] || '', 'en', { numeric: true }));
         for (const st of sts) {
@@ -5533,10 +5580,19 @@
   // 区間の路線: 両端の駅が共通して持つ路線の番号を使う(乗換駅は複数の番号を持つため、先頭の番号では決めない)
   function sectionLineOf(a, b) {
     const sa = rail.stations.get(a), sb = rail.stations.get(b);
-    const ca = (sa.codes || []).map(lineCodeOf);
-    const cb = new Set((sb.codes || []).map(lineCodeOf));
-    const common = ca.find((c) => cb.has(c));
-    return common || ca[0] || '-';
+    const pa = (sa.codes || []).map(codeParts), pb = (sb.codes || []).map(codeParts);
+    // 分けた路線は、両端の駅番号が同じ区間に入るものを選ぶ
+    for (const [p, n] of pa) {
+      for (const [q, m] of pb) {
+        if (p !== q) continue;
+        const ka = lineKeysOfNum(p, n), kb = lineKeysOfNum(q, m);
+        const both = ka.find((k) => kb.includes(k));
+        if (both) return both;
+        // 区間をまたぐ(両端が別の区間)ときは、若い番号側の区間
+        return ka[0];
+      }
+    }
+    return pa.length ? lineKeysOfNum(pa[0][0], pa[0][1])[0] : '-';
   }
   // 乗換案内: 乗る線・乗換・降りる駅と、会社ごとの運賃
   // 区間(hops)から、乗る区間・乗換の並び(items)と運賃を作る。同じ列車の区間はまとめる
@@ -6698,7 +6754,7 @@
           fields: [st.ja, row && row.reading, st.en, ...(st.codes || [])].map(normKey).filter(Boolean),
         });
       }
-      for (const L of lineEntries()) list.push({ kind: 'line', L, fields: [L.name, L.code, L.companyName].map(normKey).filter(Boolean) });
+      for (const L of lineEntries()) list.push({ kind: 'line', L, fields: [L.name, lineBase(L.code), L.companyName].map(normKey).filter(Boolean) });
     }
     return (searchIndex = list);
   }
