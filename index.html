@@ -562,7 +562,7 @@
           <label class="set-row"><span>距離抵抗 β<span class="sub">大きいほど、近い駅どうしの移動が増えます(1分あたり)</span></span><input type="number" class="num-in" id="passengerBeta" value="0.05" min="0.005" max="1" step="0.005"></label>
           <label class="set-row"><span>駅の性格による行き先の偏り<span class="sub">0=なし。住宅の駅からオフィス・商業の駅へ、のように属性と等級で行き先が偏ります(1が標準)</span></span><input type="number" class="num-in" id="passengerAttr" value="1" min="0" max="3" step="0.1"></label>
           <label class="set-row"><span>経路の分散(分)<span class="sub">0=最短経路だけ。所要時間がこの程度しか違わない経路には客が分かれます</span></span><input type="number" class="num-in" id="passengerSpread" value="2" min="0" max="30" step="0.5"></label>
-          <label class="set-row"><span>巨大駅の需要の補正<span class="sub">0=なし。等級1・2・3の駅の出発・到着人数を、1なら等級1で2倍・等級2で1.6倍・等級3で1.25倍にします。郊外から巨大駅への流れが太くなります</span></span><input type="number" class="num-in" id="passengerHub" value="1" min="0" max="4" step="0.1"></label>
+          <label class="set-row"><span>巨大駅の需要の補正<span class="sub">0=なし。等級1・2・3の駅の出発・到着人数を、1なら等級1で2倍・等級2で1.6倍・等級3で1.25倍にします。郊外から巨大駅への流れが太くなります</span></span><input type="number" class="num-in" id="passengerHub" value="0" min="0" max="4" step="0.1"></label>
           <label class="set-row"><span>都心ターミナル駅<span class="sub">空欄=自動(都・府に所在し、全社合計の利用者数が100万人以上の駅)。駅名を「、」区切りで入れると手動で指定できます</span></span><input type="text" class="num-in" style="width:150px;text-align:left" id="passengerCbd" value="" placeholder="自動"></label>
           <label class="set-row"><span>都心への集中率<span class="sub">0=なし。全社合計で100万人を超える巨大駅は、遠くからでも行き先に選ばれます。0.5なら郊外の駅の乗車の半分が都心ターミナルへ向かい(最寄りだけでなく、直通で行ける先のターミナルも選びます)、ターミナル付近が最混雑区間になります</span></span><input type="number" class="num-in" id="passengerCbdRate" value="0.5" min="0" max="0.95" step="0.05"></label>
           <div class="meta">CSVに載っている駅(保有社)どうしを結ぶ区間を、その会社の線路網として推定します(SR○○支社はSR1社)。乗降人員は乗車・降車に半分ずつ割り、往復対称OD配分で積算します。行き先は「距離抵抗」「駅の性格(属性・等級)の相性」「大きな駅どうしの結びつき」で決まり、経路は区間所要時間の最短に近いものへ分散します。同じ駅で路線を乗り換える時は3分(系統が路線を替えて走り続ける直通は乗換にせず、駅の利用者数にも数えません)で、駅の利用者数には同じ会社内の乗換(降りて乗る=2回分)も含まれるものとして、乗換が多い駅は出発・到着の人数を減らし、乗換が利用者数に収まらない駅は乗換を不便にして調整します。</div>
@@ -4427,7 +4427,7 @@
       const el = $(id), v = el ? parseFloat(el.value) : NaN;
       return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
     };
-    return { beta: num('passengerBeta', 0.05, 0.005, 1), attr: num('passengerAttr', 1, 0, 3), spread: num('passengerSpread', 2, 0, 30), hub: num('passengerHub', 1, 0, 4),
+    return { beta: num('passengerBeta', 0.05, 0.005, 1), attr: num('passengerAttr', 1, 0, 3), spread: num('passengerSpread', 2, 0, 30), hub: num('passengerHub', 0, 0, 4),
       cbdRate: num('passengerCbdRate', 0.5, 0, 0.95),
       cbd: new Set((($('passengerCbd') || {}).value || '').split(/[、,，\s]+/).map((v) => nameKey(v)).filter(Boolean)) };
   }
