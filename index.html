@@ -1398,7 +1398,7 @@
     return Math.max(0.8, Math.min(1.4, f));
   };
   const LAND_GRADE_FACTOR = { 1: 1.12, 2: 1.08, 3: 1.04, 4: 1.0, 5: 0.96, 6: 0.92, 7: 0.88, 8: 0.84, 9: 0.8 };
-  const LAND_GRADE_RIDERSHIP = { 1: 2500000, 2: 1500000, 3: 400000, 4: 250000, 5: 100000, 6: 30000, 7: 10000, 8: 3000, 9: 1000 };
+  const LAND_GRADE_RIDERSHIP = { 1: 1500000, 2: 1500000, 3: 400000, 4: 250000, 5: 100000, 6: 30000, 7: 10000, 8: 3000, 9: 1000 };
   // 利用者数 → 駅前価格(対数補間)。100万人超えは3,000万人で上限
   function stationPriceCap(ridership) {
     const users = Math.max(0, Number(ridership) || 0);
@@ -3490,12 +3490,12 @@
     if (value < 5000) return '#3c7fff';
     if (value < 25000) return '#3ddfff';
     if (value < 50000) return '#3dffcb';
-    if (value < 250000) return '#3dff8a';
-    if (value < 500000) return '#b5ff3d';
-    if (value < 750000) return '#fff53d';
-    if (value < 1000000) return '#ffb43d';
-    if (value < 1250000) return '#ff6a3d';
-    if (value < 1500000) return '#ff3d3d';
+    if (value < 100000) return '#3dff8a';
+    if (value < 200000) return '#b5ff3d';
+    if (value < 300000) return '#fff53d';
+    if (value < 500000) return '#ffb43d';
+    if (value < 1000000) return '#ff6a3d';
+    if (value < 2500000) return '#ff3d3d';
     return '#c32f2f';
   }
   function drawPassengerFlow(list) {
