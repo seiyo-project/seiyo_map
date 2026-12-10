@@ -1,7 +1,7 @@
 {
   "format": "car_input.roads",
   "version": 2,
-  "exported_at": "2026-12-10T10:26:46.035838571Z",
+  "exported_at": "2026-12-10T10:51:35.442526066Z",
   "roads": [
     {
       "id": 1,
@@ -35194,9 +35194,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35238,9 +35238,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35282,9 +35282,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35546,9 +35546,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35590,9 +35590,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35634,9 +35634,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35678,9 +35678,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35722,9 +35722,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35766,9 +35766,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -35810,9 +35810,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 73,
@@ -36074,9 +36074,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -36118,9 +36118,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -36162,9 +36162,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
@@ -36206,9 +36206,9 @@
         "handle": 0.0
       },
       "route": {
-        "category": "",
+        "category": "national",
         "number": "",
-        "name": ""
+        "name": "東御街道"
       },
       "height": {
         "min": 65,
