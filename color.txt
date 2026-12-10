@@ -110,7 +110,7 @@
 #ffffff
 ライナー
 #9b59d0
-#ff0000
+#ffffff
 快速急行
 f89828
 #ffffff
