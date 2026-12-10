@@ -1,7 +1,7 @@
 {
   "format": "car_input.roads",
   "version": 2,
-  "exported_at": "2026-12-10T10:51:35.442526066Z",
+  "exported_at": "2026-12-10T10:54:17.987284051Z",
   "roads": [
     {
       "id": 1,
@@ -36209,6 +36209,50 @@
         "category": "national",
         "number": "",
         "name": "東御街道"
+      },
+      "height": {
+        "min": 65,
+        "max": 65
+      }
+    },
+    {
+      "id": 1096,
+      "dimension": "minecraft:overworld",
+      "built": true,
+      "from": {
+        "x": 17567,
+        "y": 65,
+        "z": 19843
+      },
+      "to": {
+        "x": 17567,
+        "y": 65,
+        "z": 21139
+      },
+      "type": "residential",
+      "lanes": 2,
+      "mode": "earthwork",
+      "length": 1296,
+      "sidewalk_width": 3,
+      "lane_surface": "minecraft:black_concrete",
+      "sidewalk_surface": "minecraft:polished_andesite",
+      "shape": {
+        "curved": false,
+        "start_dir": 0,
+        "end_dir": 0,
+        "mid_angle": 0.0,
+        "lead": 0.0,
+        "r1": 0.0,
+        "bridge": 0.0,
+        "r2": 0.0,
+        "tail": 0.0,
+        "smooth": false,
+        "handle": 0.0
+      },
+      "route": {
+        "category": "",
+        "number": "",
+        "name": ""
       },
       "height": {
         "min": 65,
