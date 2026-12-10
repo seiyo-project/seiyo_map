@@ -88,6 +88,16 @@
 各停
 #b4b4b4
 #ffffff
+(c)shinatetsu
+快急
+#5170ff
+#ffffff
+急行
+#ff66c4
+#ffffff
+各停
+#b4b4b4
+#ffffff
 (c)higashirengo
 連合特急
 #ff3131
